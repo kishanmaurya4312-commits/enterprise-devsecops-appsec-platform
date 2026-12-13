@@ -1,0 +1,23 @@
+# Terraform & Artifacts
+.terraform/
+*.tfstate*
+*.tfvars
+!*.tfvars.example
+
+# Security Reports & SBOM outputs
+reports/
+*.sarif
+*.sbom.json
+dependency-check-report*
+zap-report*
+trivy-results*
+
+# Keys (Never commit private signing keys)
+*.key
+cosign.key
+!cosign.pub
+
+__pycache__/
+*.pyc
+.DS_Store
+Thumbs.db

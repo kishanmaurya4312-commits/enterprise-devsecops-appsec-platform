@@ -1,0 +1,49 @@
+trigger:
+  branches:
+    include:
+      - main
+
+pool:
+  vmImage: ubuntu-latest
+
+variables:
+  IMAGE_NAME: acrenterpriseprod001.azurecr.io/payments-api
+  IMAGE_TAG: $(Build.BuildId)
+
+stages:
+  - stage: PreCommitAndSecretScan
+    displayName: "1. Secret Detection (Gitleaks & TruffleHog)"
+    jobs:
+      - job: SecretScan
+        steps:
+          - script: |
+              docker run --rm -v $(Build.SourcesDirectory):/path zricethezav/gitleaks:latest detect --source="/path" --config="/path/scanners/.gitleaks.toml" --verbose
+            displayName: "Run Gitleaks"
+
+  - stage: StaticAndIaCAnalysis
+    displayName: "2. SAST, SCA, IaC & OPA Policy Gates"
+    dependsOn: PreCommitAndSecretScan
+    jobs:
+      - job: SecurityScans
+        steps:
+          - script: |
+              pip install checkov semgrep
+              semgrep --config scanners/semgrep-rules.yml --error .
+              checkov -d . --framework terraform kubernetes
+            displayName: "Run Semgrep SAST & Checkov IaC"
+          - script: |
+              conftest test kubernetes/ -p policies/opa/k8s-security.rego
+            displayName: "Enforce OPA Conftest Policies"
+
+  - stage: ContainerSupplyChainAndDAST
+    displayName: "3. Trivy, Syft SBOM, Cosign & OWASP ZAP"
+    dependsOn: StaticAndIaCAnalysis
+    jobs:
+      - job: ContainerGate
+        steps:
+          - script: |
+              bash scripts/sbom-sign-verify.sh $(IMAGE_NAME):$(IMAGE_TAG)
+            displayName: "SBOM + Trivy Gate + Cosign Verification"
+          - script: |
+              docker run --rm -t owasp/zap2docker-stable zap-baseline.py -t https://staging.enterprise-prod.example.com -c scanners/zap-baseline-rules.conf
+            displayName: "Run OWASP ZAP DAST Baseline"

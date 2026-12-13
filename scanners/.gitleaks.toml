@@ -1,0 +1,17 @@
+title = "Enterprise Gitleaks Policy"
+
+[extend]
+useDefault = true
+
+[[rules]]
+id = "azure-sas-token"
+description = "Azure Shared Access Signature Token"
+regex = '''sv=\d{4}-\d{2}-\d{2}&s[a-z]=.*&sig=[A-Za-z0-9%]+'''
+tags = ["azure", "secret", "critical"]
+
+[allowlist]
+description = "Allow sanitized example templates"
+paths = [
+  '''\.tfvars\.example$''',
+  '''runbooks/.*\.md$'''
+]

@@ -1,0 +1,22 @@
+rules:
+  - id: owasp-a03-python-sql-injection
+    patterns:
+      - pattern: $CURSOR.execute(f"...")
+    message: "Potential SQL injection via f-string (OWASP A03:2021). Use parameterized queries."
+    languages: [python]
+    severity: ERROR
+
+  - id: owasp-a02-weak-hash-md5
+    pattern: hashlib.md5(...)
+    message: "Weak cryptographic hash MD5 detected (OWASP A02:2021). Use SHA-256 or Argon2."
+    languages: [python]
+    severity: ERROR
+
+  - id: owasp-a05-privileged-k8s-container
+    pattern: |
+      securityContext:
+        ...
+        privileged: true
+    message: "Privileged Kubernetes container violates Pod Security Standards."
+    languages: [yaml]
+    severity: ERROR

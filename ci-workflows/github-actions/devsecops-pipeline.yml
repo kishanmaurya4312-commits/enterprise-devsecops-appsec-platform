@@ -1,0 +1,92 @@
+name: Enterprise DevSecOps Security Gate
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+  security-events: write
+  id-token: write
+
+jobs:
+  secret-detection:
+    name: Secret Scan (Gitleaks & TruffleHog)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Run Gitleaks
+        uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: Run TruffleHog
+        uses: trufflesecurity/trufflehog@main
+        with:
+          extra_args: --only-verified
+
+  sast-and-sca:
+    name: SAST (Semgrep & SonarQube) + SCA (OWASP Dependency-Check)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Semgrep SAST Scan
+        uses: returntocorp/semgrep-action@v1
+        with:
+          config: scanners/semgrep-rules.yml
+      - name: OWASP Dependency-Check SCA
+        uses: dependency-check/Dependency-Check_Action@main
+        with:
+          project: "enterprise-payments-api"
+          path: "."
+          format: "JSON"
+          args: "--failOnCVSS 7"
+
+  iac-and-policy-gates:
+    name: IaC & Policy Gates (Checkov, tfsec, OPA Conftest, Kubescape)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Checkov IaC Security Scan
+        uses: bridgecrewio/checkov-action@v12
+        with:
+          directory: .
+          soft_fail: false
+      - name: tfsec Terraform Scan
+        uses: aquasecurity/tfsec-action@v1.0.3
+        with:
+          soft_fail: false
+      - name: OPA Conftest Policy Gate
+        uses: instrumenta/conftest-action@master
+        with:
+          files: "kubernetes/"
+          policy: "policies/opa/"
+      - name: Kubescape Kubernetes NSA/CIS Audit
+        uses: kubescape/github-action@main
+        with:
+          files: "kubernetes/"
+          severityThreshold: high
+
+  container-sbom-sign-dast:
+    name: Container Security (Trivy, Syft SBOM, Cosign & OWASP ZAP)
+    needs: [secret-detection, sast-and-sca, iac-and-policy-gates]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Generate CycloneDX SBOM with Syft
+        uses: anchore/sbom-action@v0
+        with:
+          path: .
+          format: cyclonedx-json
+          output-file: reports/sbom-cyclonedx.json
+      - name: Trivy Filesystem & IaC Scan
+        uses: aquasecurity/trivy-action@0.24.0
+        with:
+          scan-type: fs
+          severity: CRITICAL,HIGH
+          exit-code: "1"
+      - name: Evaluate Consolidated Security Gate
+        run: python3 scripts/security-gate-evaluator.py
